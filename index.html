@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="ku" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Motion Graphics Video Generator</title>
+  <style>
+    :root {
+      --primary: #6366f1;
+      --primary-hover: #4f46e5;
+      --bg: #0f172a;
+      --panel: #111827;
+      --panel-2: #0b0f19;
+      --border: #1f2937;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    .app-container {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .control-panel {
+      display: grid;
+      grid-template-columns: 1fr auto auto auto auto;
+      gap: 10px;
+      align-items: center;
+      padding: 1rem;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .control-panel h2 {
+      margin: 0 0 6px 0;
+      font-size: 1.05rem;
+      grid-column: 1 / -1;
+    }
+
+    .prompt-input, .select-input {
+      width: 100%;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      outline: none;
+    }
+
+    .prompt-input:focus, .select-input:focus {
+      border-color: var(--primary);
+    }
+
+    .btn-generate, .btn-secondary {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-generate {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-generate:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: #334155;
+    }
+
+    .canvas-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      gap: 12px;
+      background: radial-gradient(circle at top, #1e293b 0%, var(--bg) 65%);
+    }
+
+    #renderCanvas {
+      width: min(100%, 960px);
+      aspect-ratio: 16 / 9;
+      border-radius: 12px;
+      background: #050814;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      border: 1px solid var(--border);
+    }
+
+    .status-bar {
+      width: min(100%, 960px);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .timeline {
+      height: 120px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .timeline-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .motion-layer {
+      position: relative;
+      height: 24px;
+      background: rgba(99, 102, 241, 0.16);
+      border: 1px solid rgba(99, 102, 241, 0.45);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .playhead {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: #22d3ee;
+      left: 0%;
+    }
+
+    @media (max-width: 820px) {
+      .control-panel {
+        grid-template-columns: 1fr 1fr;
+      }
+      .prompt-input {
+        grid-column: 1 / -1;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <header class="control-panel">
+      <h2>AI Motion Graphics Video Generator</h2>
+      <input
+        type="text"
+        id="aiPrompt"
+        class="prompt-input"
+        placeholder="Description graphics scene, e.g., 3D geometric neon launch"
+        value="AI Motion Graphics — Neon Geometric Launch"
+      >
+      <select id="styleSelect" class="select-input">
+        <option value="neon">Neon Grid</option>
+        <option value="waves">Kinetic Waves</option>
+        <option value="cards">HUD Cards</option>
+      </select>
+      <button id="generateBtn" class="btn-generate" type="button">Generate</button>
+      <button id="togglePlayBtn" class="btn-secondary" type="button">Pause</button>
+      <button id="recordBtn" class="btn-secondary" type="button">Export WebM</button>
+    </header>
+
+    <main class="canvas-area">
+      <canvas id="renderCanvas" width="1280" height="720"></canvas>
+      <div class="status-bar">
+        <span id="statusText">Ready</span>
+        <span id="timeText">0.0s / 8.0s</span>
+      </div>
+    </main>
+
+    <section class="timeline">
+      <div class="timeline-header">
+        <span>Motion Layers</span>
+        <span>60 FPS Canvas Engine</span>
+      </div>
+      <div class="motion-layer">
+        <div id="playhead1" class="playhead"></div>
+      </div>
+      <div class="motion-layer">
+        <div id="playhead2" class="playhead"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('renderCanvas');
+    const ctx = canvas.getContext('2d');
+    const promptInput = document.getElementById('aiPrompt');
+    const styleSelect = document.getElementById('styleSelect');
+    const generateBtn = document.getElementById('generateBtn');
+    const togglePlayBtn = document.getElementById('togglePlayBtn');
+    const recordBtn = document.getElementById('recordBtn');
+    const statusText = document.getElementById('statusText');
+    const timeText = document.getElementById('timeText');
+    const playhead1 = document.getElementById('playhead1');
+    const playhead2 = document.getElementById('playhead2');
+
+    const DURATION = 8.0;
+    let isPlaying = true;
+    let startTime = performance.now();
+    let elapsed = 0;
+    let seed = 1;
+    let recorder = null;
+    let chunks = [];
+
+    let particles = Array.from({ length: 48 }, (_, i) => ({
+      angle: (i / 48) * Math.PI * 2,
+      radius: 140 + (i % 6) * 42,
+      speed: 0.35 + (i % 5) * 0.12,
+      size: 2 + (i % 4) * 1.5,
+      hue: 210 + (i * 7) % 130
+    }));
+
+    function hashPrompt(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return Math.abs(h) || 1;
+    }
+
+    function drawBackground(t, style) {
+      const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      if (style === 'neon') {
+        grad.addColorStop(0, '#070b19');
+        grad.addColorStop(0.5, '#131336');
+        grad.addColorStop(1, '#050814');
+      } else if (style === 'waves') {
+        grad.addColorStop(0, '#041c2c');
+        grad.addColorStop(0.5, '#0f2942');
+        grad.addColorStop(1, '#07111f');
+      } else {
+        grad.addColorStop(0, '#11131f');
+        grad.addColorStop(0.5, '#1e1b4b');
+        grad.addColorStop(1, '#090b12');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)';
+      ctx.lineWidth = 1;
+      const step = 64;
+      const offset = (t * 40) % step;
+      for (let x = -step + offset; x < canvas.width + step; x += step) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, canvas.height);
+        ctx.stroke();
+      }
+      for (let y = -step + offset; y < canvas.height + step; y += step) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(canvas.width, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawMotionGraphics(t, style) {
+      const cx = canvas.width / 2;
+      const cy = canvas.height / 2;
+
+      particles.forEach((p, idx) => {
+        const a = p.angle + t * p.speed * (idx % 2 === 0 ? 1 : -1);
+        const r = p.radius + Math.sin(t * 2 + idx) * 26;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r * 0.65;
+        ctx.beginPath();
+        ctx.fillStyle = `hsla(${(p.hue + seed * 19 + t * 25) % 360}, 90%, 65%, 0.75)`;
+        ctx.arc(x, y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(t * 0.45);
+      ctx.strokeStyle = 'rgba(99, 102, 241, 0.75)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(-180, -180, 360, 360);
+
+      ctx.rotate(-t * 0.9);
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.8)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 215 + Math.sin(t * 3) * 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      if (style === 'waves') {
+        for (let w = 0; w < 3; w++) {
+          ctx.beginPath();
+          for (let x = 0; x <= canvas.width; x += 16) {
+            const y = cy + 150 + Math.sin(x * 0.012 + t * (2 + w) + w) * (24 + w * 10);
+            if (x === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = `hsla(${185 + w * 35}, 95%, 60%, 0.65)`;
+          ctx.lineWidth = 4;
+          ctx.stroke();
+        }
+      }
+
+      if (style === 'cards') {
+        const cards = [
+          { x: 110, y: 150, label: 'SCENE 01' },
+          { x: canvas.width - 330, y: 180, label: 'FX ENGINE' },
+          { x: 150, y: canvas.height - 230, label: '60 FPS' }
+        ];
+        cards.forEach((c, i) => {
+          const floatY = c.y + Math.sin(t * 2.2 + i * 1.5) * 14;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+          ctx.strokeStyle = 'rgba(129, 140, 248, 0.7)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(c.x, floatY, 210, 74, 14);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = '700 20px system-ui, sans-serif';
+          ctx.fillText(c.label, c.x + 20, floatY + 44);
+        });
+      }
+
+      const title = (promptInput.value || 'Motion Graphics').trim();
+      const scale = 1 + Math.sin(t * 2.5) * 0.03;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(99, 102, 241, 0.9)';
+      ctx.shadowBlur = 28;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 54px system-ui, sans-serif';
+      ctx.fillText(title.slice(0, 42), 0, -10);
+
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = '500 22px system-ui, sans-serif';
+      ctx.fillText(`Preset: ${style.toUpperCase()}  •  Seed #${seed}`, 0, 48);
+      ctx.restore();
+    }
+
+    function render(now) {
+      if (isPlaying) {
+        elapsed = ((now - startTime) / 1000) % DURATION;
+      }
+
+      drawBackground(elapsed, styleSelect.value);
+      drawMotionGraphics(elapsed, styleSelect.value);
+
+      const pct = (elapsed / DURATION) * 100;
+      playhead1.style.left = `${pct}%`;
+      playhead2.style.left = `${(pct * 1.25) % 100}%`;
+      timeText.textContent = `${elapsed.toFixed(1)}s / ${DURATION.toFixed(1)}s`;
+
+      requestAnimationFrame(render);
+    }
+
+    generateBtn.addEventListener('click', () => {
+      seed = hashPrompt(promptInput.value + Date.now());
+      startTime = performance.now();
+      isPlaying = true;
+      togglePlayBtn.textContent = 'Pause';
+      statusText.textContent = `Generated scene #${seed}`;
+    });
+
+    togglePlayBtn.addEventListener('click', () => {
+      if (isPlaying) {
+        isPlaying = false;
+        togglePlayBtn.textContent = 'Play';
+        statusText.textContent = 'Paused';
+      } else {
+        startTime = performance.now() - elapsed * 1000;
+        isPlaying = true;
+        togglePlayBtn.textContent = 'Pause';
+        statusText.textContent = 'Playing';
+      }
+    });
+
+    recordBtn.addEventListener('click', () => {
+      if (!canvas.captureStream || typeof MediaRecorder === 'undefined') {
+        statusText.textContent = 'Browser does not support WebM export';
+        return;
+      }
+      if (recorder && recorder.state === 'recording') {
+        recorder.stop();
+        return;
+      }
+
+      chunks = [];
+      const stream = canvas.captureStream(30);
+      recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `motion-${seed}.webm`;
+        a.click();
+        URL.revokeObjectURL(url);
+        recordBtn.textContent = 'Export WebM';
+        statusText.textContent = 'Exported WebM video';
+      };
+
+      recorder.start();
+      recordBtn.textContent = 'Stop Export';
+      statusText.textContent = 'Recording video...';
+      setTimeout(() => {
+        if (recorder && recorder.state === 'recording') recorder.stop();
+      }, 4000);
+    });
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
